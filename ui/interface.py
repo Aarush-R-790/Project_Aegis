@@ -12,7 +12,7 @@ except ImportError:
     psutil = None
 
 try:
-    from core.startup import configure_windows_startup
+    from backend.core.startup import configure_windows_startup
 except ImportError:
     configure_windows_startup = None
 
