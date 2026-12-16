@@ -9,11 +9,11 @@ class RealWindowsExecutor:
 
     def execute(self, action: str, params: Dict[str, Any]) -> str:
         if action == "get_system_usage":
-            cpu = psutil.cpu_percent(interval=0.5)
+            cpu = psutil.cpu_percent(interval=0.4)
             ram = psutil.virtual_memory()
             used_gb = ram.used / (1024 ** 3)
             total_gb = ram.total / (1024 ** 3)
-            return f"CPU Usage: {cpu}% | RAM Usage: {ram.percent}% ({used_gb:.1f} GB / {total_gb:.1f} GB)"
+            return f"CPU Load: {cpu}%  |  RAM Usage: {ram.percent}% ({used_gb:.1f} GB / {total_gb:.1f} GB)"
 
         if action == "list_processes":
             procs = sorted(
@@ -22,10 +22,10 @@ class RealWindowsExecutor:
                 reverse=True,
             )[:5]
             lines = [
-                f"• {p.info['name']} (PID {p.info['pid']}): {p.info['memory_percent']:.1f}% RAM"
+                f"• {p.info['name']} (PID {p.info['pid']}) — {p.info['memory_percent']:.1f}% RAM"
                 for p in procs
             ]
-            return "Top 5 Memory-Heavy Processes:\n" + "\n".join(lines)
+            return "Top 5 Memory-Consuming Processes:\n" + "\n".join(lines)
 
         if action == "kill_process":
             target = str(params.get("target", "")).lower()
@@ -47,4 +47,7 @@ class RealWindowsExecutor:
             ctypes.windll.user32.LockWorkStation()
             return "Windows workstation locked."
 
-        return f"Action '{action}' is not yet implemented in RealWindowsExecutor."
+        if action == "set_volume":
+            return f"Volume target validated at {params.get('level')}% (awaiting M2 pycaw module)."
+
+        return f"Action '{action}' is not yet mapped in executor."

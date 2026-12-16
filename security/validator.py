@@ -13,7 +13,6 @@ class ValidationResult:
 class SecurityValidator:
     """Gatekeeper that validates AI-generated action payloads before OS execution."""
 
-    # Allowed actions and whether they require explicit user approval
     ACTION_POLICY: Dict[str, Dict[str, Any]] = {
         "chat": {"risk": "low", "confirm": False},
         "get_system_usage": {"risk": "low", "confirm": False},
@@ -26,7 +25,6 @@ class SecurityValidator:
         "shutdown_system": {"risk": "high", "confirm": True},
     }
 
-    # Critical Windows processes that must never be terminated
     PROTECTED_PROCESSES = {
         "explorer.exe",
         "svchost.exe",
@@ -49,13 +47,11 @@ class SecurityValidator:
         if not isinstance(params, dict):
             return ValidationResult(False, False, "Malformed parameters: expected dictionary.")
 
-        # 1. Whitelist check
         if action not in self.ACTION_POLICY:
             return ValidationResult(False, False, f"Blocked unauthorized action: '{action}'.")
 
         policy = self.ACTION_POLICY[action]
 
-        # 2. Parameter & bounds validation per action
         if action in ("set_volume", "set_brightness"):
             level = params.get("level")
             if not isinstance(level, (int, float)) or not (0 <= level <= 100):
