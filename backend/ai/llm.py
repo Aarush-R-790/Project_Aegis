@@ -4,12 +4,12 @@ import json
 from openai import OpenAI
 from dotenv import load_dotenv
 
-from system.processes import (
+from backend.system.processes import (
     get_running_processes,
     terminate_process,
     find_processes_by_name
 )
-from system.hardware import get_system_info
+from backend.system.hardware import get_system_info
 
 load_dotenv()
 
