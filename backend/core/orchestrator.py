@@ -1,5 +1,5 @@
 from typing import Any, Dict, Protocol
-from security.validator import SecurityValidator
+from backend.security.validator import SecurityValidator
 
 
 class AIProvider(Protocol):
