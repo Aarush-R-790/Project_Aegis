@@ -1,25 +1,19 @@
-
-from system.processes import (
-    list_processes,
-    get_top_memory_processes,
-    get_process_details
+from backend.system.processes import (
+    ALLOWED_PROCESSES,
+    find_processes_by_name,
+    get_running_processes,
 )
 
 print("===== RUNNING PROCESSES =====")
-
-processes = list_processes()
+processes = get_running_processes()
 print("Total processes:", len(processes))
 
-print("\n===== TOP 10 RAM CONSUMERS =====")
+print("\n===== SAMPLE RUNNING PROCESSES =====")
+for process in processes[:10]:
+    print(process)
 
-for process in get_top_memory_processes():
-    print(
-        f'{process["name"]} | '
-        f'PID: {process["pid"]} | '
-        f'RAM: {process["memory_percent"]}%'
-    )
+print("\n===== ALLOWED PROCESSES =====")
+print(ALLOWED_PROCESSES)
 
-print("\n===== PROCESS DETAILS =====")
-
-print(get_process_details(0))
-print(get_process_details("invalid"))
+print("\n===== FIND PROCESS TEST (notepad) =====")
+print(find_processes_by_name("notepad"))

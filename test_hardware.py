@@ -1,12 +1,24 @@
+from backend.system.processes import (
+    list_processes,
+    get_top_memory_processes,
+    get_process_details,
+)
 
-from system.hardware import get_system_usage
+print("===== RUNNING PROCESSES =====")
 
-data = get_system_usage()
+processes = list_processes()
+print("Total processes:", len(processes))
 
-print("===== AEGIS SYSTEM MONITOR =====")
-print("CPU Usage:", data["cpu_percent"], "%")
-print("CPU Information:", data["cpu_info"])
+print("\n===== TOP 10 RAM CONSUMERS =====")
 
-print("\nRAM Information:")
-for key, value in data["ram"].items():
-    print(f"{key}: {value}")
+for process in get_top_memory_processes():
+    print(
+        f'{process["name"]} | '
+        f'PID: {process["pid"]} | '
+        f'RAM: {process["memory_percent"]}%'
+    )
+
+print("\n===== PROCESS DETAILS =====")
+
+print(get_process_details(0))
+print(get_process_details("invalid"))

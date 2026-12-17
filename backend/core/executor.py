@@ -1,4 +1,3 @@
-
 import ctypes
 import subprocess
 from typing import Any, Dict
@@ -26,30 +25,43 @@ class RealWindowsExecutor:
 
         # Process monitoring
         if action == "list_processes":
-            data = processes.get_top_memory_processes(5)
+            data = processes.get_running_processes()
 
             if not data:
                 return "No processes found."
 
-            return "Top 5 Memory-Consuming Processes:\n" + "\n".join(
-                f"- {p['name']} (PID {p['pid']}) - "
-                f"{p['memory_percent']}% RAM"
-                for p in data
+            try:
+                data = sorted(
+                    data,
+                    key=lambda p: p.get("memory_percent", 0),
+                    reverse=True,
+                )
+            except Exception:
+                pass
+
+            top_5 = data[:5]
+            return "Top 5 Processes:\n" + "\n".join(
+                f"- {p.get('name', 'Unknown')} (PID {p.get('pid', '?')})"
+                + (
+                    f" - {p['memory_percent']}% RAM"
+                    if "memory_percent" in p
+                    else ""
+                )
+                for p in top_5
             )
 
         if action == "get_process_details":
-            result = processes.get_process_details(params.get("pid"))
-
-            if not result["success"]:
-                return result["message"]
-
-            return (
-                f"Process: {result['name']}\n"
-                f"PID: {result['pid']}\n"
-                f"Status: {result['status']}\n"
-                f"CPU: {result['cpu_percent']}%\n"
-                f"Memory: {result['memory_mb']} MB"
+            pid = params.get("pid")
+            all_procs = processes.get_running_processes()
+            match = next(
+                (p for p in all_procs if str(p.get("pid")) == str(pid)),
+                None,
             )
+
+            if not match:
+                return f"No running process found with PID {pid}."
+
+            return "\n".join(f"{k}: {v}" for k, v in match.items())
 
         if action == "kill_process":
             target = str(params.get("target", "")).lower()
@@ -69,19 +81,18 @@ class RealWindowsExecutor:
             if not target or target in protected:
                 return "Invalid or protected process."
 
-            matches = [
-                p for p in processes.list_processes()
-                if p["name"].lower() == target
-            ]
+            matches = processes.find_processes_by_name(target)
 
             if not matches:
                 return f"No running process named '{target}' was found."
 
             results = []
-
             for process in matches:
                 result = processes.terminate_process(process["pid"])
-                results.append(result["message"])
+                if isinstance(result, dict):
+                    results.append(result.get("message", str(result)))
+                else:
+                    results.append(str(result))
 
             return "\n".join(results)
 
@@ -109,9 +120,7 @@ class RealWindowsExecutor:
             return f"Current brightness: {result['brightness']}%"
 
         if action == "set_brightness":
-            return str(
-                hardware.set_brightness(params.get("level"))
-            )
+            return str(hardware.set_brightness(params.get("level")))
 
         # Windows application controls
         if action == "open_app":
