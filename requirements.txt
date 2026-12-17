@@ -1,7 +1,4 @@
-<<<<<<< HEAD
 openai
 python-dotenv
 customtkinter
-=======
->>>>>>> origin/member2-system-control
 psutil

@@ -3,7 +3,7 @@ import ctypes
 import subprocess
 from typing import Any, Dict
 
-from system import hardware, processes
+from backend.system import hardware, processes
 
 
 class RealWindowsExecutor:
