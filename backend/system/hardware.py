@@ -41,10 +41,11 @@ def get_system_usage():
         },
     }
 
-
 def _get_volume_interface():
+    import comtypes
     from pycaw.pycaw import AudioUtilities
 
+    comtypes.CoInitialize()
     devices = AudioUtilities.GetSpeakers()
     if hasattr(devices, "EndpointVolume"):
         return devices.EndpointVolume
@@ -56,7 +57,6 @@ def _get_volume_interface():
 
     interface = devices.Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None)
     return cast(interface, POINTER(IAudioEndpointVolume))
-
 
 def get_volume():
     try:

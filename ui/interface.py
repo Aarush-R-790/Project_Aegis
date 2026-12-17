@@ -19,10 +19,7 @@ except ImportError:
 ctk.set_appearance_mode("Dark")
 ctk.set_default_color_theme("dark-blue")
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Design tokens: every colour lives here so the whole theme can be tweaked
-# from one place.
-# ─────────────────────────────────────────────────────────────────────────────
+# Design tokens
 C = {
     "bg": "#05040A",
     "panel": "#0B0918",
@@ -49,11 +46,20 @@ C = {
     "busy": "#FBBF24",
 }
 
+TAG_STYLES = {
+    "HARDWARE": ("#1E1B4B", "#A78BFA"),
+    "PROCESS": ("#172554", "#60A5FA"),
+    "APP": ("#064E3B", "#34D399"),
+    "SECURITY": ("#4C0519", "#FB7185"),
+    "ERROR": ("#4C0519", "#FDA4AF"),
+    "CHAT": ("#2E1065", "#DDD6FE"),
+    "USER": ("#581C87", "#F5D0FE"),
+}
+
 FONT = "Segoe UI"
 
 
 def lerp_color(c1: str, c2: str, t: float) -> str:
-    """Blend two hex colours. t=0 gives c1, t=1 gives c2 (used for glow/fade effects)."""
     t = max(0.0, min(1.0, t))
     a = [int(c1[i:i + 2], 16) for i in (1, 3, 5)]
     b = [int(c2[i:i + 2], 16) for i in (1, 3, 5)]
@@ -64,15 +70,28 @@ def font(size=13, weight="normal"):
     return ctk.CTkFont(family=FONT, size=size, weight=weight)
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Donut gauge: a ring-shaped meter drawn on a Canvas. The arc sweeps smoothly
-# toward its target value (easing = moving a fraction of the remaining distance
-# each frame, which makes motion decelerate naturally).
-# ─────────────────────────────────────────────────────────────────────────────
+def infer_tag(sender: str, text: str, is_error: bool = False) -> str:
+    if sender.lower() == "you":
+        return "USER"
+    if is_error:
+        return "ERROR"
+    t = text.lower()
+    if any(k in t for k in ("blocked", "protected", "denied", "security", "approval", "zero-trust")):
+        return "SECURITY"
+    if any(k in t for k in ("volume", "brightness", "muted", "unmuted", "cpu", "ram", "disk")):
+        return "HARDWARE"
+    if any(k in t for k in ("process", "pid", "terminated", "killed")):
+        return "PROCESS"
+    if any(k in t for k in ("launched", "opened", "locked")):
+        return "APP"
+    return "CHAT"
+
+
+# Donut Gauge
 class DonutGauge(ctk.CTkFrame):
-    def __init__(self, parent, title: str, color: str, size: int = 78):
+    def __init__(self, parent, title: str, color: str, size: int = 72):
         super().__init__(
-            parent, fg_color=C["card"], corner_radius=20,
+            parent, fg_color=C["card"], corner_radius=18,
             border_width=1, border_color=C["border"],
         )
         self.color = color
@@ -83,24 +102,24 @@ class DonutGauge(ctk.CTkFrame):
         self.canvas = tk.Canvas(
             self, width=size, height=size, bg=C["card"], highlightthickness=0
         )
-        self.canvas.pack(side="left", padx=(14, 8), pady=12)
+        self.canvas.pack(side="left", padx=(12, 6), pady=10)
 
-        pad = 8
+        pad = 7
         box = (pad, pad, size - pad, size - pad)
-        self.canvas.create_oval(*box, outline=C["track"], width=8)
+        self.canvas.create_oval(*box, outline=C["track"], width=7)
         self.arc = self.canvas.create_arc(
-            *box, start=90, extent=0, style="arc", outline=color, width=8
+            *box, start=90, extent=0, style="arc", outline=color, width=7
         )
         self.value_text = self.canvas.create_text(
             size / 2, size / 2, text="--", fill=C["text"],
-            font=(FONT, 12, "bold"),
+            font=(FONT, 11, "bold"),
         )
 
         info = ctk.CTkFrame(self, fg_color="transparent")
-        info.pack(side="left", fill="both", expand=True, padx=(0, 12))
+        info.pack(side="left", fill="both", expand=True, padx=(0, 10))
         ctk.CTkLabel(
-            info, text=title, font=font(13, "bold"), text_color="#DDD6FE", anchor="w"
-        ).pack(anchor="w", pady=(20, 0))
+            info, text=title, font=font(12, "bold"), text_color="#DDD6FE", anchor="w"
+        ).pack(anchor="w", pady=(16, 0))
         self.detail = ctk.CTkLabel(
             info, text="—", font=font(11), text_color=C["text_mute"], anchor="w"
         )
@@ -146,10 +165,13 @@ class AegisUI(ctk.CTk):
         self._history = []
         self._hist_idx = 0
         self._cpu_history = [0.0] * 48
+        self._muted = False
+        self._vol_job = None
+        self._bri_job = None
 
         self.title("Project Aegis — Cognitive OS Bridge")
-        self.geometry("1260x790")
-        self.minsize(1080, 700)
+        self.geometry("1280x810")
+        self.minsize(1100, 720)
         self.configure(fg_color=C["bg"])
 
         self.grid_columnconfigure(0, weight=0)
@@ -175,54 +197,50 @@ class AegisUI(ctk.CTk):
         )
         self.after(300, self.command_entry.focus)
 
-    # ═════════════════════════════════════════════════════════════════════════
-    # 1. LEFT SIDEBAR
-    # ═════════════════════════════════════════════════════════════════════════
+    # 1. LEFT SIDEBAR (Brand + Quick Actions + App Launcher Grid)
     def _build_left_sidebar(self):
         self.sidebar = ctk.CTkFrame(
-            self, width=262, corner_radius=26, fg_color=C["panel"],
+            self, width=268, corner_radius=26, fg_color=C["panel"],
             border_width=1, border_color=C["border"],
         )
         self.sidebar.grid(row=0, column=0, padx=(16, 8), pady=16, sticky="nsew")
         self.sidebar.grid_propagate(False)
         self.sidebar.grid_columnconfigure(0, weight=1)
-        self.sidebar.grid_rowconfigure(20, weight=1)
+        self.sidebar.grid_rowconfigure(19, weight=1)
 
         # Brand card
         brand = ctk.CTkFrame(
             self.sidebar, fg_color=C["card"], corner_radius=20,
             border_width=1, border_color=C["border_hi"],
         )
-        brand.grid(row=0, column=0, padx=16, pady=(18, 16), sticky="ew")
+        brand.grid(row=0, column=0, padx=16, pady=(18, 14), sticky="ew")
 
         row = ctk.CTkFrame(brand, fg_color="transparent")
-        row.pack(fill="x", padx=16, pady=14)
-        badge = ctk.CTkFrame(row, width=44, height=44, corner_radius=22, fg_color=C["accent"])
+        row.pack(fill="x", padx=14, pady=12)
+        badge = ctk.CTkFrame(row, width=42, height=42, corner_radius=21, fg_color=C["accent"])
         badge.pack(side="left")
         badge.pack_propagate(False)
-        ctk.CTkLabel(badge, text="✦", font=font(20, "bold"), text_color="#FFFFFF").pack(expand=True)
+        ctk.CTkLabel(badge, text="✦", font=font(18, "bold"), text_color="#FFFFFF").pack(expand=True)
 
         txt = ctk.CTkFrame(row, fg_color="transparent")
         txt.pack(side="left", padx=12)
-        ctk.CTkLabel(txt, text="AEGIS", font=font(20, "bold"), text_color="#F5F3FF").pack(anchor="w")
+        ctk.CTkLabel(txt, text="AEGIS", font=font(19, "bold"), text_color="#F5F3FF").pack(anchor="w")
         ctk.CTkLabel(txt, text="Cognitive OS Bridge", font=font(11), text_color=C["text_dim"]).pack(anchor="w")
 
         # New session button
         ctk.CTkButton(
-            self.sidebar, text="＋  New Session", height=42, corner_radius=21,
+            self.sidebar, text="＋  New Session", height=40, corner_radius=20,
             fg_color=C["accent"], hover_color=C["accent_hi"], text_color="#FFFFFF",
             font=font(13, "bold"), command=self._clear_chat,
-        ).grid(row=1, column=0, padx=16, pady=(0, 16), sticky="ew")
+        ).grid(row=1, column=0, padx=16, pady=(0, 14), sticky="ew")
 
         ctk.CTkLabel(
             self.sidebar, text="QUICK ACTIONS", font=font(11, "bold"), text_color="#6D28D9"
-        ).grid(row=2, column=0, padx=24, pady=(0, 6), sticky="w")
+        ).grid(row=2, column=0, padx=22, pady=(0, 4), sticky="w")
 
         directives = [
             ("⚡", "System Metrics", "Check CPU and RAM usage"),
             ("🔮", "Active Processes", "List top running processes"),
-            ("🎧", "Volume 50%", "Set volume to 50"),
-            ("📝", "Open Notepad", "Open notepad"),
             ("🛡", "Test Security Block", "Close explorer"),
             ("🔒", "Lock Screen", "Lock system"),
         ]
@@ -230,12 +248,39 @@ class AegisUI(ctk.CTk):
         for idx, (icon, title, cmd) in enumerate(directives, start=3):
             self._make_quick_row(idx, icon, title, cmd)
 
+        # Quick App Launcher Grid
+        ctk.CTkLabel(
+            self.sidebar, text="APP LAUNCHER", font=font(11, "bold"), text_color="#6D28D9"
+        ).grid(row=10, column=0, padx=22, pady=(14, 6), sticky="w")
+
+        grid_frame = ctk.CTkFrame(self.sidebar, fg_color="transparent")
+        grid_frame.grid(row=11, column=0, padx=14, pady=(0, 8), sticky="ew")
+        grid_frame.grid_columnconfigure((0, 1), weight=1)
+
+        apps = [
+            ("🌐 Chrome", "Open chrome"),
+            ("💻 VS Code", "Open vscode"),
+            ("📁 Explorer", "Open explorer"),
+            ("🧮 Calc", "Open calculator"),
+            ("⚙ Settings", "Open settings"),
+            ("🎵 Spotify", "Open spotify"),
+        ]
+        for i, (label, cmd) in enumerate(apps):
+            r, c = divmod(i, 2)
+            ctk.CTkButton(
+                grid_frame, text=label, height=34, corner_radius=12,
+                fg_color=C["card"], hover_color=C["user_bg"],
+                border_width=1, border_color=C["border"],
+                text_color="#EDE9FE", font=font(12, "bold"),
+                command=lambda command=cmd: self._trigger_quick_command(command),
+            ).grid(row=r, column=c, padx=3, pady=3, sticky="ew")
+
         # Bottom controls
         controls = ctk.CTkFrame(
-            self.sidebar, fg_color=C["card"], corner_radius=20,
+            self.sidebar, fg_color=C["card"], corner_radius=18,
             border_width=1, border_color=C["border"],
         )
-        controls.grid(row=21, column=0, padx=16, pady=16, sticky="ew")
+        controls.grid(row=20, column=0, padx=16, pady=16, sticky="ew")
 
         self.startup_var = ctk.BooleanVar(value=False)
         self.startup_switch = ctk.CTkSwitch(
@@ -244,32 +289,30 @@ class AegisUI(ctk.CTk):
             button_color=C["glow"], button_hover_color="#E879F9",
             progress_color=C["accent"], command=self._toggle_startup,
         )
-        self.startup_switch.pack(anchor="w", padx=16, pady=(16, 10))
+        self.startup_switch.pack(anchor="w", padx=16, pady=(14, 10))
 
         self.clear_btn = ctk.CTkButton(
-            controls, text="Clear Feed   (Ctrl+L)", height=36, corner_radius=18,
+            controls, text="Clear Feed   (Ctrl+L)", height=34, corner_radius=17,
             fg_color="#1E173B", hover_color="#4C1D95", text_color="#C4B5FD",
             font=font(12, "bold"), command=self._clear_chat,
         )
         self.clear_btn.pack(fill="x", padx=14, pady=(0, 14))
 
     def _make_quick_row(self, row_idx, icon, title, cmd):
-        """Capsule row with a fixed-width icon column, so every label starts at
-        the same x position no matter how wide the emoji is drawn."""
         row = ctk.CTkFrame(
-            self.sidebar, height=42, corner_radius=21, fg_color=C["card"],
+            self.sidebar, height=38, corner_radius=19, fg_color=C["card"],
             border_width=1, border_color=C["border"],
         )
-        row.grid(row=row_idx, column=0, padx=16, pady=4, sticky="ew")
+        row.grid(row=row_idx, column=0, padx=16, pady=3, sticky="ew")
         row.pack_propagate(False)
 
         icon_lbl = ctk.CTkLabel(
-            row, text=icon, width=30, anchor="center",
-            font=ctk.CTkFont(family="Segoe UI Emoji", size=15), text_color="#E9D5FF",
+            row, text=icon, width=28, anchor="center",
+            font=ctk.CTkFont(family="Segoe UI Emoji", size=14), text_color="#E9D5FF",
         )
-        icon_lbl.pack(side="left", padx=(16, 6))
+        icon_lbl.pack(side="left", padx=(14, 6))
         title_lbl = ctk.CTkLabel(
-            row, text=title, anchor="w", font=font(13, "bold"), text_color="#EDE9FE"
+            row, text=title, anchor="w", font=font(12, "bold"), text_color="#EDE9FE"
         )
         title_lbl.pack(side="left", fill="x", expand=True)
 
@@ -277,7 +320,6 @@ class AegisUI(ctk.CTk):
             row.configure(fg_color="#3B0764")
 
         def on_leave(_e):
-            # Ignore "leave" events caused by moving onto a child widget
             x, y = self.winfo_pointerxy()
             w = self.winfo_containing(x, y)
             while w is not None:
@@ -295,9 +337,7 @@ class AegisUI(ctk.CTk):
             w.bind("<Button-1>", on_click, add="+")
         self._quick_buttons.append(row)
 
-    # ═════════════════════════════════════════════════════════════════════════
     # 2. CENTER: STATUS BAR, CHAT FEED, INPUT
-    # ═════════════════════════════════════════════════════════════════════════
     def _build_center_console(self):
         self.workspace = ctk.CTkFrame(self, fg_color="transparent")
         self.workspace.grid(row=0, column=1, padx=8, pady=16, sticky="nsew")
@@ -307,7 +347,7 @@ class AegisUI(ctk.CTk):
 
         # Top bar
         self.topbar = ctk.CTkFrame(
-            self.workspace, height=60, corner_radius=26, fg_color=C["panel"],
+            self.workspace, height=58, corner_radius=24, fg_color=C["panel"],
             border_width=1, border_color=C["border"],
         )
         self.topbar.grid(row=0, column=0, pady=(0, 10), sticky="ew")
@@ -316,11 +356,11 @@ class AegisUI(ctk.CTk):
         status_pill = ctk.CTkFrame(self.topbar, corner_radius=18, fg_color=C["card"])
         status_pill.grid(row=0, column=0, padx=(16, 8), pady=12, sticky="w")
         self.status_dot = ctk.CTkLabel(status_pill, text="●", font=font(14), text_color=C["glow"])
-        self.status_dot.pack(side="left", padx=(14, 4), pady=5)
+        self.status_dot.pack(side="left", padx=(14, 4), pady=4)
         self.status_label = ctk.CTkLabel(
-            status_pill, text="Ready", font=font(13, "bold"), text_color="#E9D5FF"
+            status_pill, text="Ready", font=font(12, "bold"), text_color="#E9D5FF"
         )
-        self.status_label.pack(side="left", padx=(0, 16), pady=5)
+        self.status_label.pack(side="left", padx=(0, 16), pady=4)
 
         ctk.CTkLabel(
             self.topbar, text="Neural Bridge  ·  Zero-Trust Mode",
@@ -332,11 +372,11 @@ class AegisUI(ctk.CTk):
         self.clock_label = ctk.CTkLabel(
             clock_pill, text="", font=font(12, "bold"), text_color="#DDD6FE"
         )
-        self.clock_label.pack(padx=16, pady=5)
+        self.clock_label.pack(padx=14, pady=4)
 
         # Chat feed
         self.chat_feed = ctk.CTkScrollableFrame(
-            self.workspace, corner_radius=26, fg_color=C["feed"],
+            self.workspace, corner_radius=24, fg_color=C["feed"],
             border_width=1, border_color="#24124D",
             scrollbar_button_color="#2E1065", scrollbar_button_hover_color="#5B21B6",
         )
@@ -345,7 +385,7 @@ class AegisUI(ctk.CTk):
 
         # Input bar
         self.input_container = ctk.CTkFrame(
-            self.workspace, fg_color="#0E0B1F", corner_radius=30,
+            self.workspace, fg_color="#0E0B1F", corner_radius=28,
             border_width=2, border_color="#4C1D95",
         )
         self.input_container.grid(row=2, column=0, pady=(10, 0), sticky="ew")
@@ -353,12 +393,12 @@ class AegisUI(ctk.CTk):
 
         ctk.CTkLabel(
             self.input_container, text="✦", font=font(18, "bold"), text_color=C["glow"]
-        ).grid(row=0, column=0, padx=(22, 4), pady=8)
+        ).grid(row=0, column=0, padx=(20, 4), pady=8)
 
         self.command_entry = ctk.CTkEntry(
             self.input_container,
-            placeholder_text="Ask Aegis anything or control Windows…   (Ctrl+K to focus)",
-            height=48, border_width=0, fg_color="transparent",
+            placeholder_text="Ask Aegis anything or control Windows…   (↑/↓ history · Ctrl+K focus)",
+            height=46, border_width=0, fg_color="transparent",
             text_color=C["text"], placeholder_text_color="#6B5B95", font=font(14),
         )
         self.command_entry.grid(row=0, column=1, padx=6, pady=6, sticky="ew")
@@ -369,55 +409,123 @@ class AegisUI(ctk.CTk):
         self.command_entry.bind("<Down>", self._history_next)
 
         self.send_button = ctk.CTkButton(
-            self.input_container, text="Send  ↗", width=110, height=42,
-            corner_radius=21, fg_color=C["accent"], hover_color=C["accent_hi"],
+            self.input_container, text="Send  ↗", width=108, height=40,
+            corner_radius=20, fg_color=C["accent"], hover_color=C["accent_hi"],
             text_color="#FFFFFF", font=font(13, "bold"), command=self._handle_send,
         )
         self.send_button.grid(row=0, column=2, padx=(4, 10), pady=6)
 
-    # ═════════════════════════════════════════════════════════════════════════
-    # 3. RIGHT: TELEMETRY (live hardware stats) + SECURITY SHIELD
-    # ═════════════════════════════════════════════════════════════════════════
+    # 3. RIGHT: TELEMETRY + HARDWARE SLIDERS + PROCESS GUARD + SHIELD
     def _build_right_telemetry(self):
-        self.hud = ctk.CTkFrame(
-            self, width=290, corner_radius=26, fg_color=C["panel"],
+        self.hud = ctk.CTkScrollableFrame(
+            self, width=294, corner_radius=26, fg_color=C["panel"],
             border_width=1, border_color=C["border"],
+            scrollbar_button_color="#2E1065", scrollbar_button_hover_color="#5B21B6",
         )
         self.hud.grid(row=0, column=2, padx=(8, 16), pady=16, sticky="nsew")
-        self.hud.grid_propagate(False)
 
         ctk.CTkLabel(
             self.hud, text="SYSTEM VITALS", font=font(11, "bold"), text_color=C["text_dim"]
-        ).pack(anchor="w", padx=24, pady=(22, 8))
+        ).pack(anchor="w", padx=18, pady=(10, 6))
 
         self.cpu_gauge = DonutGauge(self.hud, "CPU Load", "#A855F7")
-        self.cpu_gauge.pack(fill="x", padx=16, pady=5)
+        self.cpu_gauge.pack(fill="x", padx=10, pady=4)
         self.ram_gauge = DonutGauge(self.hud, "Memory", C["pink"])
-        self.ram_gauge.pack(fill="x", padx=16, pady=5)
+        self.ram_gauge.pack(fill="x", padx=10, pady=4)
         self.disk_gauge = DonutGauge(self.hud, "Storage", "#8B5CF6")
-        self.disk_gauge.pack(fill="x", padx=16, pady=5)
+        self.disk_gauge.pack(fill="x", padx=10, pady=4)
 
-        # CPU history sparkline (a tiny line chart without axes)
+        # CPU Sparkline
         spark_card = ctk.CTkFrame(
-            self.hud, fg_color=C["card"], corner_radius=20,
+            self.hud, fg_color=C["card"], corner_radius=18,
             border_width=1, border_color=C["border"],
         )
-        spark_card.pack(fill="x", padx=16, pady=5)
+        spark_card.pack(fill="x", padx=10, pady=4)
         ctk.CTkLabel(
             spark_card, text="CPU history", font=font(11, "bold"), text_color=C["text_dim"]
-        ).pack(anchor="w", padx=16, pady=(10, 0))
-        self.spark = tk.Canvas(spark_card, height=46, bg=C["card"], highlightthickness=0)
-        self.spark.pack(fill="x", padx=14, pady=(2, 10))
+        ).pack(anchor="w", padx=14, pady=(8, 0))
+        self.spark = tk.Canvas(spark_card, height=40, bg=C["card"], highlightthickness=0)
+        self.spark.pack(fill="x", padx=12, pady=(2, 8))
 
-        # Security shield
+        # Hardware Controls
+        hw = ctk.CTkFrame(
+            self.hud, fg_color=C["card"], corner_radius=18,
+            border_width=1, border_color=C["border_hi"],
+        )
+        hw.pack(fill="x", padx=10, pady=(8, 4))
+        ctk.CTkLabel(
+            hw, text="HARDWARE CONTROLS", font=font(11, "bold"), text_color=C["text_dim"]
+        ).pack(anchor="w", padx=14, pady=(10, 6))
+
+        vol_hdr = ctk.CTkFrame(hw, fg_color="transparent")
+        vol_hdr.pack(fill="x", padx=14)
+        ctk.CTkLabel(vol_hdr, text="🔊 Volume", font=font(12, "bold"), text_color="#EDE9FE").pack(side="left")
+        self.vol_val = ctk.CTkLabel(vol_hdr, text="50%", font=font(11, "bold"), text_color=C["glow"])
+        self.vol_val.pack(side="right")
+
+        self.vol_slider = ctk.CTkSlider(
+            hw, from_=0, to=100, number_of_steps=100,
+            button_color=C["glow"], progress_color=C["accent"],
+            command=self._on_volume_slide,
+        )
+        self.vol_slider.set(50)
+        self.vol_slider.pack(fill="x", padx=14, pady=(4, 6))
+
+        self.mute_btn = ctk.CTkButton(
+            hw, text="Mute Speakers", height=30, corner_radius=15,
+            fg_color="#1E173B", hover_color="#4C1D95", text_color="#DDD6FE",
+            font=font(11, "bold"), command=self._toggle_mute,
+        )
+        self.mute_btn.pack(fill="x", padx=14, pady=(0, 10))
+
+        bri_hdr = ctk.CTkFrame(hw, fg_color="transparent")
+        bri_hdr.pack(fill="x", padx=14)
+        ctk.CTkLabel(bri_hdr, text="☀ Brightness", font=font(12, "bold"), text_color="#EDE9FE").pack(side="left")
+        self.bri_val = ctk.CTkLabel(bri_hdr, text="70%", font=font(11, "bold"), text_color=C["pink"])
+        self.bri_val.pack(side="right")
+
+        self.bri_slider = ctk.CTkSlider(
+            hw, from_=0, to=100, number_of_steps=100,
+            button_color=C["pink"], progress_color="#BE185D",
+            command=self._on_brightness_slide,
+        )
+        self.bri_slider.set(70)
+        self.bri_slider.pack(fill="x", padx=14, pady=(4, 12))
+
+        # Quick Process Terminator
+        proc_card = ctk.CTkFrame(
+            self.hud, fg_color=C["card"], corner_radius=18,
+            border_width=1, border_color=C["border"],
+        )
+        proc_card.pack(fill="x", padx=10, pady=4)
+        ctk.CTkLabel(
+            proc_card, text="PROCESS GUARD", font=font(11, "bold"), text_color=C["text_dim"]
+        ).pack(anchor="w", padx=14, pady=(10, 6))
+
+        proc_row = ctk.CTkFrame(proc_card, fg_color="transparent")
+        proc_row.pack(fill="x", padx=12, pady=(0, 12))
+        self.kill_entry = ctk.CTkEntry(
+            proc_row, placeholder_text="e.g. notepad.exe",
+            height=32, corner_radius=12, fg_color=C["bg"],
+            border_color=C["border"], text_color=C["text"], font=font(12),
+        )
+        self.kill_entry.pack(side="left", fill="x", expand=True, padx=(0, 6))
+        self.kill_entry.bind("<Return>", lambda _e: self._on_kill_clicked())
+        ctk.CTkButton(
+            proc_row, text="Kill", width=54, height=32, corner_radius=12,
+            fg_color="#881337", hover_color="#BE123C", text_color="#FFE4E6",
+            font=font(12, "bold"), command=self._on_kill_clicked,
+        ).pack(side="right")
+
+        # Security Shield
         sec = ctk.CTkFrame(
-            self.hud, fg_color=C["card"], corner_radius=20,
+            self.hud, fg_color=C["card"], corner_radius=18,
             border_width=1, border_color="#4C1D95",
         )
-        sec.pack(fill="x", padx=16, pady=(5, 14))
+        sec.pack(fill="x", padx=10, pady=(6, 12))
         ctk.CTkLabel(
-            sec, text="🛡️  Security Shield", font=font(13, "bold"), text_color="#F3E8FF"
-        ).pack(anchor="w", padx=16, pady=(12, 6))
+            sec, text="🛡️  Security Shield", font=font(12, "bold"), text_color="#F3E8FF"
+        ).pack(anchor="w", padx=14, pady=(10, 6))
 
         policies = [
             ("Action Whitelist", "Active"),
@@ -427,18 +535,47 @@ class AegisUI(ctk.CTk):
         ]
         for name, state in policies:
             r = ctk.CTkFrame(sec, fg_color="transparent")
-            r.pack(fill="x", padx=16, pady=3)
-            ctk.CTkLabel(r, text=name, font=font(12), text_color=C["text_dim"]).pack(side="left")
+            r.pack(fill="x", padx=14, pady=3)
+            ctk.CTkLabel(r, text=name, font=font(11), text_color=C["text_dim"]).pack(side="left")
             pill = ctk.CTkFrame(r, corner_radius=10, fg_color=C["border"])
             pill.pack(side="right")
             ctk.CTkLabel(
-                pill, text=state, font=font(11, "bold"), text_color="#E879F9"
+                pill, text=state, font=font(10, "bold"), text_color="#E879F9"
             ).pack(padx=9, pady=1)
         ctk.CTkFrame(sec, height=8, fg_color="transparent").pack()
 
-    # ═════════════════════════════════════════════════════════════════════════
+    # Hardware Slider & Process Guard Callbacks
+    def _on_volume_slide(self, value):
+        lvl = int(round(value))
+        self.vol_val.configure(text=f"{lvl}%")
+        if self._vol_job:
+            self.after_cancel(self._vol_job)
+        self._vol_job = self.after(180, lambda: self._trigger_quick_command(f"Set volume to {lvl}"))
+
+    def _toggle_mute(self):
+        self._muted = not self._muted
+        if self._muted:
+            self.mute_btn.configure(text="Unmute Speakers", fg_color="#7F1D1D")
+            self._trigger_quick_command("Mute volume")
+        else:
+            self.mute_btn.configure(text="Mute Speakers", fg_color="#1E173B")
+            self._trigger_quick_command("Unmute volume")
+
+    def _on_brightness_slide(self, value):
+        lvl = int(round(value))
+        self.bri_val.configure(text=f"{lvl}%")
+        if self._bri_job:
+            self.after_cancel(self._bri_job)
+        self._bri_job = self.after(180, lambda: self._trigger_quick_command(f"Set brightness to {lvl}"))
+
+    def _on_kill_clicked(self):
+        target = self.kill_entry.get().strip()
+        if not target:
+            return
+        self.kill_entry.delete(0, "end")
+        self._trigger_quick_command(f"Close {target}")
+
     # LIVE LOOPS: metrics polling + ambient animation
-    # ═════════════════════════════════════════════════════════════════════════
     def _poll_system_metrics(self):
         self.clock_label.configure(text=datetime.now().strftime("%a, %d %b  ·  %I:%M %p"))
 
@@ -471,12 +608,10 @@ class AegisUI(ctk.CTk):
         pts = []
         for i, v in enumerate(self._cpu_history):
             pts += [i * step, h - 3 - (v / 100.0) * (h - 8)]
-        # Filled area under the line, then the line itself
         c.create_polygon([0, h] + pts + [w, h], fill="#2A1A55", outline="")
         c.create_line(*pts, fill="#C084FC", width=2, smooth=True)
 
     def _animate_ambient(self):
-        """Pulses the status dot and the welcome orb (~16 fps)."""
         self._phase += 0.12
         pulse = (math.sin(self._phase) + 1) / 2
         self.status_dot.configure(text_color=lerp_color(self._status_color, C["card"], pulse * 0.55))
@@ -492,9 +627,7 @@ class AegisUI(ctk.CTk):
 
         self.after(60, self._animate_ambient)
 
-    # ═════════════════════════════════════════════════════════════════════════
-    # 4. PUBLIC HOOKS FOR ORCHESTRATOR (same names/signatures as before)
-    # ═════════════════════════════════════════════════════════════════════════
+    # 4. PUBLIC HOOKS FOR ORCHESTRATOR
     def display_message(self, sender: str, text: str, is_error: bool = False):
         self.after(0, self._render_message, sender, text, is_error)
 
@@ -568,14 +701,11 @@ class AegisUI(ctk.CTk):
         decision_event.wait()
         return result["approved"]
 
-    # ═════════════════════════════════════════════════════════════════════════
     # 5. MESSAGE RENDERING
-    # ═════════════════════════════════════════════════════════════════════════
     def _current_wrap(self) -> int:
         return max(280, self.chat_feed.winfo_width() - 200)
 
     def _on_workspace_resize(self, _event=None):
-        # Debounce: wait until the user stops dragging before re-wrapping text.
         if self._resize_job:
             self.after_cancel(self._resize_job)
         self._resize_job = self.after(120, self._apply_wrap)
@@ -608,7 +738,7 @@ class AegisUI(ctk.CTk):
         ).pack(pady=(4, 2))
         ctk.CTkLabel(
             self._hero,
-            text="Type a command below or pick a quick action from the sidebar.",
+            text="Type a command below, use the hardware sliders, or launch an app.",
             font=font(13), text_color=C["text_mute"],
         ).pack()
 
@@ -624,13 +754,15 @@ class AegisUI(ctk.CTk):
             self._hide_hero()
 
         timestamp = datetime.now().strftime("%I:%M %p")
+        action_tag = infer_tag(sender, text, is_error)
+        pill_bg, pill_fg = TAG_STYLES.get(action_tag, TAG_STYLES["CHAT"])
 
         if is_user:
-            bg, bd, tag, avatar_bg, initial = C["user_bg"], C["user_bd"], "#E9D5FF", C["accent"], "Y"
+            bg, bd, tag_col, avatar_bg, initial = C["user_bg"], C["user_bd"], "#E9D5FF", C["accent"], "Y"
         elif is_error:
-            bg, bd, tag, avatar_bg, initial = C["err_bg"], C["err_bd"], "#FDA4AF", "#9F1239", "!"
+            bg, bd, tag_col, avatar_bg, initial = C["err_bg"], C["err_bd"], "#FDA4AF", "#9F1239", "!"
         else:
-            bg, bd, tag, avatar_bg, initial = C["ai_bg"], C["ai_bd"], C["glow"], "#4C1D95", sender[:1].upper() or "A"
+            bg, bd, tag_col, avatar_bg, initial = C["ai_bg"], C["ai_bd"], C["glow"], "#4C1D95", sender[:1].upper() or "A"
 
         row = ctk.CTkFrame(self.chat_feed, fg_color="transparent")
         row.pack(fill="x", pady=6, padx=8)
@@ -649,7 +781,12 @@ class AegisUI(ctk.CTk):
 
         header = ctk.CTkFrame(bubble, fg_color="transparent")
         header.pack(fill="x", padx=16, pady=(10, 0))
-        ctk.CTkLabel(header, text=sender, font=font(12, "bold"), text_color=tag).pack(side="left")
+        ctk.CTkLabel(header, text=sender, font=font(12, "bold"), text_color=tag_col).pack(side="left")
+
+        pill = ctk.CTkFrame(header, fg_color=pill_bg, corner_radius=8)
+        pill.pack(side="left", padx=(8, 4))
+        ctk.CTkLabel(pill, text=action_tag, font=font(9, "bold"), text_color=pill_fg).pack(padx=6, pady=1)
+
         ctk.CTkLabel(
             header, text=f"  {timestamp}", font=font(10), text_color=C["text_mute"]
         ).pack(side="left")
@@ -669,7 +806,6 @@ class AegisUI(ctk.CTk):
         body.pack(anchor="w", padx=16, pady=(4, 12))
         self._wrap_labels.append(body)
 
-        # Keep the typing indicator (if visible) below the newest message
         if self._typing_frame is not None:
             self._typing_frame.pack_forget()
             self._typing_frame.pack(fill="x", pady=6, padx=8)
@@ -682,7 +818,6 @@ class AegisUI(ctk.CTk):
         widget.configure(text="✓", text_color=C["ok"])
         self.after(1200, lambda: widget.configure(text="⧉", text_color=C["text_mute"]))
 
-    # Typing indicator: three dots that light up in turn while the backend works
     def _show_typing(self):
         if self._typing_frame is not None:
             return
@@ -719,9 +854,7 @@ class AegisUI(ctk.CTk):
             self._typing_frame = None
             self._typing_label = None
 
-    # ═════════════════════════════════════════════════════════════════════════
     # 6. INPUT FOCUS, HISTORY, ACTIONS
-    # ═════════════════════════════════════════════════════════════════════════
     def _on_input_focus(self, event):
         self.input_container.configure(border_color=C["glow"], fg_color="#140F2B")
 
@@ -755,7 +888,7 @@ class AegisUI(ctk.CTk):
 
     def _clear_chat(self):
         if str(self.command_entry.cget("state")) == "disabled":
-            return  # don't wipe the feed while a command is running
+            return
         self._hide_typing()
         self._wrap_labels = []
         for widget in self.chat_feed.winfo_children():
