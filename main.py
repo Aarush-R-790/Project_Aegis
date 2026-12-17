@@ -1,4 +1,9 @@
+from dotenv import load_dotenv
+
+load_dotenv()
+
 import builtins
+import re
 import threading
 
 from backend.ai.llm import get_ai_response
@@ -10,7 +15,8 @@ from ui.interface import AegisUI
 class Member1AIWrapper:
     """
     Wraps Member 1's backend/ai/llm.py without modifying any of his files.
-    - Routes his get_ai_response() output into AegisOrchestrator's contract.
+    - Routes direct OS commands/Quick Actions to AegisOrchestrator's contract.
+    - Falls back to get_ai_response() for general chat.
     - Intercepts console input() calls during process termination and routes
       them to AegisUI.request_confirmation(action_description) -> bool.
     """
@@ -39,6 +45,67 @@ class Member1AIWrapper:
         builtins.input = gui_safe_input
 
     def parse_command(self, user_text: str) -> dict:
+        text = user_text.strip()
+        lower = text.lower()
+
+        # System metrics
+        if lower in (
+            "system metrics",
+            "check cpu and ram usage",
+            "system usage",
+            "get system usage",
+        ):
+            return {"action": "get_system_usage", "params": {}, "reply": ""}
+
+        # Active processes
+        if lower in (
+            "active processes",
+            "list processes",
+            "list top running processes",
+            "show processes",
+        ):
+            return {"action": "list_processes", "params": {}, "reply": ""}
+
+        # Open application
+        if lower.startswith("open "):
+            app_name = text[5:].strip()
+            return {"action": "open_app", "params": {"app_name": app_name}, "reply": ""}
+
+        # Kill / close / terminate process (triggers SecurityValidator guard + confirmation modal)
+        for prefix in ("kill ", "close ", "terminate "):
+            if lower.startswith(prefix):
+                target = text[len(prefix):].strip()
+                return {"action": "kill_process", "params": {"target": target}, "reply": ""}
+
+        # Lock system (triggers SecurityValidator confirmation modal)
+        if lower in ("lock system", "lock screen", "lock pc", "lock workstation"):
+            return {"action": "lock_system", "params": {}, "reply": ""}
+
+        # Shutdown system (triggers SecurityValidator confirmation modal)
+        if lower in ("shutdown system", "shut down", "shutdown pc", "shutdown"):
+            return {"action": "shutdown_system", "params": {}, "reply": ""}
+
+        # Volume control
+        if "volume" in lower:
+            match = re.search(r"(-?\d+)", lower)
+            if match:
+                return {
+                    "action": "set_volume",
+                    "params": {"level": int(match.group(1))},
+                    "reply": "",
+                }
+
+        # Brightness control
+        if "brightness" in lower:
+            match = re.search(r"(-?\d+)", lower)
+            if match:
+                return {
+                    "action": "set_brightness",
+                    "params": {"level": int(match.group(1))},
+                    "reply": "",
+                }
+
+        # Fall back to Member 1's AI for general chat
         self._worker_thread_id = threading.get_ident()
         try:
             reply_text = get_ai_response(user_text)
