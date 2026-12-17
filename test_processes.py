@@ -4,16 +4,16 @@ from backend.system.processes import (
     get_running_processes,
 )
 
-print("===== RUNNING PROCESSES =====")
+print(" RUNNING PROCESSES ")
 processes = get_running_processes()
 print("Total processes:", len(processes))
 
-print("\n===== SAMPLE RUNNING PROCESSES =====")
+print("\nSAMPLE RUNNING PROCESSES")
 for process in processes[:10]:
     print(process)
 
-print("\n===== ALLOWED PROCESSES =====")
+print("\n ALLOWED PROCESSES")
 print(ALLOWED_PROCESSES)
 
-print("\n===== FIND PROCESS TEST (notepad) =====")
+print("\n FIND PROCESS TEST (notepad)")
 print(find_processes_by_name("notepad"))

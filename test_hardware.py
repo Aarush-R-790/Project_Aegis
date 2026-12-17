@@ -4,12 +4,10 @@ from backend.system.processes import (
     get_process_details,
 )
 
-print("===== RUNNING PROCESSES =====")
-
+print("RUNNING PROCESSES")
 processes = list_processes()
 print("Total processes:", len(processes))
-
-print("\n===== TOP 10 RAM CONSUMERS =====")
+print("\nTOP 10 RAM CONSUMERS")
 
 for process in get_top_memory_processes():
     print(
@@ -17,8 +15,7 @@ for process in get_top_memory_processes():
         f'PID: {process["pid"]} | '
         f'RAM: {process["memory_percent"]}%'
     )
-
-print("\n===== PROCESS DETAILS =====")
+print("\nPROCESS DETAILS")
 
 print(get_process_details(0))
 print(get_process_details("invalid"))
