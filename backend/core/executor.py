@@ -129,8 +129,40 @@ class RealWindowsExecutor:
             if not app_name:
                 return "Application name is required."
 
-            subprocess.Popen(app_name, shell=True)
-            return f"Launched '{app_name}'."
+            app_aliases = {
+                "notepad": "notepad",
+                "calculator": "calc",
+                "calc": "calc",
+                "paint": "mspaint",
+                "cmd": "cmd",
+                "command prompt": "cmd",
+                "powershell": "powershell",
+                "explorer": "explorer",
+                "file explorer": "explorer",
+                "task manager": "taskmgr",
+                "settings": "start ms-settings:",
+                "chrome": "start chrome",
+                "google chrome": "start chrome",
+                "edge": "start msedge",
+                "microsoft edge": "start msedge",
+                "vs code": "code",
+                "vscode": "code",
+                "word": "start winword",
+                "excel": "start excel",
+                "powerpoint": "start powerpnt",
+                "spotify": "start spotify:",
+                "discord": "start discord:",
+                "whatsapp": "start whatsapp:",
+            }
+
+            key = app_name.lower()
+            cmd = app_aliases.get(key, f'start "" "{app_name}"')
+
+            try:
+                subprocess.Popen(cmd, shell=True)
+                return f"Launched '{app_name}'."
+            except Exception as e:
+                return f"Failed to launch '{app_name}': {e}"
 
         if action == "lock_system":
             ctypes.windll.user32.LockWorkStation()

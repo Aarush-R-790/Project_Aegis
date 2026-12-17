@@ -41,6 +41,7 @@ def get_system_usage():
         },
     }
 
+
 def _get_volume_interface():
     from pycaw.pycaw import AudioUtilities
 
@@ -55,6 +56,9 @@ def _get_volume_interface():
 
     interface = devices.Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None)
     return cast(interface, POINTER(IAudioEndpointVolume))
+
+
+def get_volume():
     try:
         volume = _get_volume_interface()
         return round(volume.GetMasterVolumeLevelScalar() * 100)
